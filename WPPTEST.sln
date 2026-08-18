@@ -1,0 +1,16 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "WPPTEST", "WPPTEST\WPPTEST.csproj", "{65FD6763-C971-4300-9A9D-920B66AADFAD}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{65FD6763-C971-4300-9A9D-920B66AADFAD}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{65FD6763-C971-4300-9A9D-920B66AADFAD}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{65FD6763-C971-4300-9A9D-920B66AADFAD}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{65FD6763-C971-4300-9A9D-920B66AADFAD}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+EndGlobal

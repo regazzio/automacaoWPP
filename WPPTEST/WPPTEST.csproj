@@ -1,0 +1,29 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <OutputType>Exe</OutputType>
+        <TargetFramework>net8.0-windows</TargetFramework>
+        <UseWindowsForms>true</UseWindowsForms>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="DotNetEnv" Version="3.2.0" />
+        <PackageReference Include="NetOfficeFw.Excel" Version="2.0.0-preview20" />
+        <PackageReference Include="Selenium.Support" Version="4.46.0" />
+        <PackageReference Include="Selenium.WebDriver" Version="4.46.0" />
+        <PackageReference Include="Selenium.WebDriver.ChromeDriver" Version="152.0.7977.3000-beta" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <None Include=".env" Condition="Exists('.env')">
+            <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        </None>
+    </ItemGroup>
+
+    <ItemGroup>
+      <Folder Include="Application\RelatorioImagem\" />
+    </ItemGroup>
+
+</Project>
