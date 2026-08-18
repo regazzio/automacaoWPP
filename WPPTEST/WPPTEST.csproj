@@ -22,8 +22,4 @@
         </None>
     </ItemGroup>
 
-    <ItemGroup>
-      <Folder Include="Application\RelatorioImagem\" />
-    </ItemGroup>
-
 </Project>
