@@ -34,8 +34,11 @@ try
         "J",
         CaminhoImagem
     );
+    
 
     Console.WriteLine("Lendo imagem exportada...");
+    
+    
 
     var imagemBase64 = fileImage.ObterImagemComoBase64(
         CaminhoImagem
@@ -51,7 +54,40 @@ try
         caption: $"*Relatório atualizado - {agora:dd/MM} às {agora:HH:mm}*"
     );
 
-    Console.WriteLine("Fluxo concluído com sucesso.");
+    Console.WriteLine("Primeira etapa concluída com sucesso.");
+    
+    excel.ExecutarSegundaMacro(NomeMacroMotos);
+    
+    Console.WriteLine("Macro finalizada (dados filtrados).");
+    
+    Console.WriteLine("Exportando intervalo como imagem...");
+
+     ws = excel.ObterAba("Relatório");
+
+    fileImage.ExportarIntervaloComoImagem(
+        ws,
+        "E",
+        7,
+        "J",
+        CaminhoImagem
+    );
+    
+
+    Console.WriteLine("Lendo imagem exportada...");
+    
+     imagemBase64 = fileImage.ObterImagemComoBase64(
+        CaminhoImagem
+    );
+
+    Console.WriteLine("Enviando para o WhatsApp...");
+
+     agora = DateTime.Now;
+
+    await whatsapp.EnviarAsync(
+        recipient: GroupId,
+        mediaBase64: imagemBase64,
+        caption: $"*Relatório atualizado - {agora:dd/MM} às {agora:HH:mm}*"
+    );
 }
 catch (Exception ex)
 {

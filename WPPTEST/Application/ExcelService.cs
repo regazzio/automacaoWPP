@@ -47,6 +47,17 @@ public class ExcelService
 
         Console.WriteLine("Macro executada.");
     }
+    public void ExecutarSegundaMacro(string nomeMacroMotos)
+    {
+        if (_excel == null)
+            throw new InvalidOperationException("O Excel não foi aberto.");
+
+        Console.WriteLine($"Executando macro: {nomeMacroMotos}");
+
+        _excel.Run(nomeMacroMotos);
+
+        Console.WriteLine("Segunda macro executada.");
+    }
 
     public Worksheet ObterAba(string nomeAba)
     {
@@ -66,6 +77,7 @@ public class ExcelService
 
         return ws;
     }
+    
 
     public void FecharExcel()
     {

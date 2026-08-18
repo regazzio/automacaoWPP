@@ -6,6 +6,7 @@ public static class AppConfig
         @"C:\Users\vinicius.farias\Documents\Projetos\AUTOMACAO - Boletos Emitidos V11.xlsm";
 
     public const string NomeMacro = "Planilha2.xang";
+    public const string NomeMacroMotos = "Filtrar_Segmentacao_Produto";
 
     public static readonly string PastaImagem =
         @"C:\Users\vinicius.farias\Documents\Projetos\AutomacaoWPP-main\WPPTEST\Automation\RelatorioImagem";
