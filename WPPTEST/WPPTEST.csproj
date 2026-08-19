@@ -23,7 +23,7 @@
     </ItemGroup>
 
     <ItemGroup>
-      <Folder Include="Application\RelatorioImagem\" />
+      <Folder Include="Application\Send_Message\" />
     </ItemGroup>
 
 </Project>
