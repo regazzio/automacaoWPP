@@ -77,7 +77,18 @@ public class ExcelService
 
         return ws;
     }
-    
+
+    public double ObterValorCelula(Worksheet ws, string enderecoCelula)
+    {
+        var celula = ws.Range(enderecoCelula);
+        var valor = celula.Value;
+        
+        if (valor==null)
+            throw new InvalidOperationException($"Célula '{enderecoCelula}' está vazia.");
+
+        return Convert.ToDouble(valor);
+        
+    }
     
 
     public void FecharExcel()

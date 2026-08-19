@@ -20,10 +20,15 @@
         <None Include=".env" Condition="Exists('.env')">
             <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
         </None>
+        <None Remove="Application\Send_Message\**" />
     </ItemGroup>
 
     <ItemGroup>
-        <Folder Include="Application\Send_Message\" />
+      <Compile Remove="Application\Send_Message\**" />
+    </ItemGroup>
+
+    <ItemGroup>
+      <EmbeddedResource Remove="Application\Send_Message\**" />
     </ItemGroup>
 
 </Project>

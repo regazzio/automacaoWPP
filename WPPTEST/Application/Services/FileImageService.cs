@@ -6,7 +6,7 @@ namespace WPPTEST.Services;
 
 public class FileImageService
 {
-    public string ExportarIntervaloComoImagem(
+    public (string caminho, int ultimaLinha) ExportarIntervaloComoImagem(
         Worksheet ws,
         string colunaReferencia,
         int linhaInicial,
@@ -21,6 +21,7 @@ public class FileImageService
         ].End(XlDirection.xlUp);
 
         int ultimaLinha = ultimaCelula.Row;
+        
 
         Console.WriteLine(
             $"Última linha detectada: {ultimaLinha}"
@@ -88,7 +89,7 @@ public class FileImageService
 
         chartObj.Delete();
 
-        return caminhoSaida;
+        return (caminhoSaida, ultimaLinha);
     }
 
     public string ObterImagemComoBase64(
