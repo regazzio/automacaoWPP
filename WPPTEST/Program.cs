@@ -90,6 +90,5 @@ async Task ExecutarAutomacaoAsync()
 
         if (File.Exists(CaminhoImagem))
             File.Delete(CaminhoImagem);
-        Console.WriteLine("Aguardando próxima execução...");
     }
 }
