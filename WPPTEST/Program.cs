@@ -8,7 +8,7 @@ while (true)
 {
     await ExecutarAutomacaoAsync();
 
-    Console.WriteLine($"Aguardando a próxima execução... ({DateTime.Now:HH:mm:ss})");
+    Console.WriteLine($"Executando daqui uma hora... ({DateTime.Now:HH:mm:ss})");
     await Task.Delay(TimeSpan.FromHours(1));
 }
 
