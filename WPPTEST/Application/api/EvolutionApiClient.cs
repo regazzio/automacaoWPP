@@ -51,4 +51,25 @@ public class EvolutionApiClient
 
         Console.WriteLine("Imagem enviada com sucesso via Evolution API.");
     }
+
+    public async Task EnviarTextoAsync(string recipient, string mensagem)
+    {
+        var url = $"{_baseUrl}/message/sendText/{_instance}";
+        var body = new
+        {
+            number = recipient,
+            text = mensagem
+        };
+        var json = JsonSerializer.Serialize(body);
+        var content = new StringContent(json, Encoding.UTF8, "application/json");
+        
+        var resp = await _http.PostAsync(url, content);
+
+        if (!resp.IsSuccessStatusCode)
+        {
+            var erro = await resp.Content.ReadAsStringAsync();
+            throw new HttpRequestException($"Evolution API retornou erro: " + erro);
+        }
+        Console.WriteLine("Texto enviado de motos enviado com sucesso via Evolution API.");
+    }
 }

@@ -8,8 +8,8 @@ while (true)
 {
     await ExecutarAutomacaoAsync();
 
-    Console.WriteLine($"Aguardando 10 minutos para a próxima execução... ({DateTime.Now:HH:mm:ss})");
-    await Task.Delay(TimeSpan.FromMinutes(10));
+    Console.WriteLine($"Aguardando a próxima execução... ({DateTime.Now:HH:mm:ss})");
+    await Task.Delay(TimeSpan.FromHours(1));
 }
 
 async Task ExecutarAutomacaoAsync()
@@ -18,11 +18,12 @@ async Task ExecutarAutomacaoAsync()
     var fileImage = new FileImageService();
     var stateService = new StateService(CaminhoEstadoProducao);
 
-    var whatsapp = new EvolutionApiClient(
+    var whatsapp = new WPPTEST.ServicesApi.EvolutionApiClient(
         baseUrl: ServerUrl,
         apiKey: ApiKey,
         instanceName: InstanceName
     );
+    
 
     try
     {
@@ -41,7 +42,7 @@ async Task ExecutarAutomacaoAsync()
         await whatsapp.EnviarAsync(
             recipient: GroupId,
             mediaBase64: imagemBase64,
-            caption: $"*Produção até às {agora:HH:mm}*"
+            caption: $"*Produção até às {agora:HH}*"
         );
 
         Console.WriteLine("Primeira etapa concluída com sucesso.");
@@ -64,7 +65,7 @@ async Task ExecutarAutomacaoAsync()
             await whatsapp.EnviarAsync(
                 recipient: GroupId,
                 mediaBase64: imagemBase64,
-                caption: $"*Produção motos concessionária até às {agora:HH:mm}*"
+                caption: $"*Produção motos concessionária até às {agora:HH}*"
             );
 
             stateService.SalvarEstado(totalProducao);
@@ -72,7 +73,10 @@ async Task ExecutarAutomacaoAsync()
         }
         else
         {
-            Console.WriteLine("Segunda etapa: sem mudança na produção, envio pulado.");
+            await whatsapp.EnviarTextoAsync(
+                recipient: GroupId,
+                mensagem: "*Produção Motos Concessionária, não houve alteração*"
+            );
         }
     }
     catch (Exception ex)
@@ -86,5 +90,6 @@ async Task ExecutarAutomacaoAsync()
 
         if (File.Exists(CaminhoImagem))
             File.Delete(CaminhoImagem);
+        Console.WriteLine("Aguardando próxima execução...");
     }
 }
