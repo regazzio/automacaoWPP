@@ -6,10 +6,19 @@ DotNetEnv.Env.Load();
 
 while (true)
 {
-    await ExecutarAutomacaoAsync();
+    if (DateTime.Now.Hour <= 20 && DateTime.Now.Hour >= 9 )
+    {   
+        Console.WriteLine("Horário permitido.");
 
-    Console.WriteLine($"Executando daqui uma hora... ({DateTime.Now:HH:mm:ss})");
-    await Task.Delay(TimeSpan.FromMinutes(10));
+        ExecutarAutomacaoAsync();
+
+        Console.WriteLine($"Executando daqui uma hora... ({DateTime.Now:HH:mm:ss})");
+        await Task.Delay(TimeSpan.FromHours(1));
+    }
+    else
+    {
+        Console.WriteLine("Horário incorreto.");
+    }
 }
 
 async Task ExecutarAutomacaoAsync()

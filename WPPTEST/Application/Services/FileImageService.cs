@@ -92,11 +92,7 @@ public class FileImageService
 
         return (caminhoSaida, ultimaLinha);
     }
-
-    /// <summary>
-    /// Remove as bordas em branco (ou quase brancas) ao redor do conteúdo da imagem,
-    /// varrendo linhas/colunas de pixels a partir das bordas até encontrar conteúdo real.
-    /// </summary>
+    
     private SKBitmap RecortarEspacoBranco(SKBitmap original, byte tolerancia = 250)
     {
         int largura = original.Width;
@@ -131,7 +127,7 @@ public class FileImageService
         while (left < right && ColunaEmBranco(left)) left++;
         while (right > left && ColunaEmBranco(right)) right--;
 
-        // Margem de segurança de alguns pixels pra não colar o texto na borda
+       
         int margem = 10;
         top = Math.Max(0, top - margem);
         left = Math.Max(0, left - margem);
