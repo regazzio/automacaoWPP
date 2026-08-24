@@ -1,7 +1,8 @@
-﻿using System.Drawing;
-using System.Drawing.Imaging;
-using NetOffice.ExcelApi;
+﻿using NetOffice.ExcelApi;
 using NetOffice.ExcelApi.Enums;
+using PDFtoImage;
+using SkiaSharp;
+using System.IO;
 
 namespace WPPTEST.Services;
 
@@ -16,113 +17,147 @@ public class FileImageService
     {
         Console.WriteLine("Detectando última linha...");
 
-        var ultimaCelula = ws.Cells[ws.Rows.Count, colunaReferencia].End(XlDirection.xlUp);
+        var ultimaCelula = ws.Cells[
+            ws.Rows.Count,
+            colunaReferencia
+        ].End(XlDirection.xlUp);
+
         int ultimaLinha = ultimaCelula.Row;
 
-        Console.WriteLine($"Última linha detectada: {ultimaLinha}");
+        Console.WriteLine(
+            $"Última linha detectada: {ultimaLinha}"
+        );
 
-        int colunaInicial = ColunaParaIndice(colunaReferencia);
-        int colunaFinalIdx = ColunaParaIndice(colunaFinal);
+        string enderecoIntervalo =
+            $"{colunaReferencia}{linhaInicial}:{colunaFinal}{ultimaLinha}";
 
-        int totalColunas = colunaFinalIdx - colunaInicial + 1;
-        int totalLinhas = ultimaLinha - linhaInicial + 1;
-
-        const int larguraCelula = 100;
-        const int alturaCelula = 22;
-        int larguraImagem = totalColunas * larguraCelula;
-        int alturaImagem = totalLinhas * alturaCelula;
-
-        using var bitmap = new Bitmap(larguraImagem, alturaImagem);
-        using var g = Graphics.FromImage(bitmap);
-        g.Clear(Color.White);
-
-        using var fonte = new System.Drawing.Font("Calibri", 10);
-        using var pincelTexto = new SolidBrush(Color.Black);
-        using var caneta = new Pen(Color.LightGray);
-
-        for (int linha = 0; linha < totalLinhas; linha++)
-        {
-            for (int coluna = 0; coluna < totalColunas; coluna++)
-            {
-                int linhaExcel = linhaInicial + linha;
-                int colunaExcel = colunaInicial + coluna;
-
-                var celula = (NetOffice.ExcelApi.Range)ws.Cells[linhaExcel, colunaExcel];
-                var valor = celula.Value?.ToString() ?? "";
-
-                int x = coluna * larguraCelula;
-                int y = linha * alturaCelula;
-                var retangulo = new System.Drawing.Rectangle(x, y, larguraCelula, alturaCelula);
-
-               
-                var corFundo = ObterCorFundo(celula);
-                if (corFundo.HasValue)
-                {
-                    using var pincelFundo = new SolidBrush(corFundo.Value);
-                    g.FillRectangle(pincelFundo, retangulo);
-                }
-
-                g.DrawRectangle(caneta, retangulo);
-
-                var formatoTexto = new StringFormat
-                {
-                    Alignment = StringAlignment.Center,
-                    LineAlignment = StringAlignment.Center
-                };
-
-                g.DrawString(valor, fonte, pincelTexto, retangulo, formatoTexto);
-            }
-        }
+        Console.WriteLine(
+            $"Intervalo a copiar: {enderecoIntervalo}"
+        );
 
         var pasta = Path.GetDirectoryName(caminhoSaida);
         if (!string.IsNullOrEmpty(pasta) && !Directory.Exists(pasta))
             Directory.CreateDirectory(pasta);
 
-        bitmap.Save(caminhoSaida, ImageFormat.Png);
+        string caminhoPdfTemp = Path.Combine(
+            string.IsNullOrEmpty(pasta) ? "." : pasta,
+            $"temp_{Guid.NewGuid():N}.pdf"
+        );
 
-        Console.WriteLine($"Imagem exportada (modo offline): {caminhoSaida}");
+        ws.PageSetup.PrintArea = enderecoIntervalo;
+        ws.PageSetup.Zoom = false;
+        ws.PageSetup.FitToPagesWide = 1;
+        ws.PageSetup.FitToPagesTall = 1;
+        ws.PageSetup.LeftMargin = 0;
+        ws.PageSetup.RightMargin = 0;
+        ws.PageSetup.TopMargin = 0;
+        ws.PageSetup.BottomMargin = 0;
+        ws.PageSetup.HeaderMargin = 0;
+        ws.PageSetup.FooterMargin = 0;
+        ws.PageSetup.CenterHorizontally = false;
+        ws.PageSetup.CenterVertically = false;
+
+        Console.WriteLine("Exportando intervalo como PDF...");
+
+        ws.ExportAsFixedFormat(
+            XlFixedFormatType.xlTypePDF,
+            caminhoPdfTemp,
+            XlFixedFormatQuality.xlQualityStandard,
+            true,
+            false
+        );
+
+        Console.WriteLine("PDF temporário gerado. Convertendo para PNG...");
+
+        byte[] pdfBytes = File.ReadAllBytes(caminhoPdfTemp);
+
+        using SKBitmap bitmapOriginal = Conversion.ToImage(
+            pdfBytes,
+            page: 0,
+            options: new RenderOptions(Dpi: 300)
+        );
+
+        Console.WriteLine("Recortando espaço em branco (auto-crop)...");
+
+        using SKBitmap bitmapRecortado = RecortarEspacoBranco(bitmapOriginal);
+
+        using FileStream fs = File.OpenWrite(caminhoSaida);
+        bitmapRecortado.Encode(fs, SKEncodedImageFormat.Png, 100);
+
+        Console.WriteLine($"Imagem exportada: {caminhoSaida}");
+
+        File.Delete(caminhoPdfTemp);
+
+        ws.PageSetup.PrintArea = "";
 
         return (caminhoSaida, ultimaLinha);
     }
 
-    private static Color? ObterCorFundo(NetOffice.ExcelApi.Range celula)
+    /// <summary>
+    /// Remove as bordas em branco (ou quase brancas) ao redor do conteúdo da imagem,
+    /// varrendo linhas/colunas de pixels a partir das bordas até encontrar conteúdo real.
+    /// </summary>
+    private SKBitmap RecortarEspacoBranco(SKBitmap original, byte tolerancia = 250)
     {
-        try
+        int largura = original.Width;
+        int altura = original.Height;
+
+        int top = 0, bottom = altura - 1, left = 0, right = largura - 1;
+
+        bool LinhaEmBranco(int y)
         {
-            var interior = celula.Interior;
-            var colorObj = interior.Color;
-
-            if (colorObj == null) return null;
-
-            long colorLong = Convert.ToInt64(colorObj);
-            if (colorLong == 0xFFFFFF || colorLong < 0) return null; // branco/sem preenchimento
-
-            int r = (int)(colorLong & 0xFF);
-            int gVal = (int)((colorLong >> 8) & 0xFF);
-            int b = (int)((colorLong >> 16) & 0xFF);
-
-            return Color.FromArgb(r, gVal, b);
+            for (int x = 0; x < largura; x++)
+            {
+                var pixel = original.GetPixel(x, y);
+                if (pixel.Red < tolerancia || pixel.Green < tolerancia || pixel.Blue < tolerancia)
+                    return false;
+            }
+            return true;
         }
-        catch
+
+        bool ColunaEmBranco(int x)
         {
-            return null;
+            for (int y = 0; y < altura; y++)
+            {
+                var pixel = original.GetPixel(x, y);
+                if (pixel.Red < tolerancia || pixel.Green < tolerancia || pixel.Blue < tolerancia)
+                    return false;
+            }
+            return true;
         }
-    }
 
-    private static int ColunaParaIndice(string coluna)
-    {
-        int indice = 0;
-        foreach (char c in coluna.ToUpper())
-        {
-            indice = indice * 26 + (c - 'A' + 1);
-        }
-        return indice;
+        while (top < bottom && LinhaEmBranco(top)) top++;
+        while (bottom > top && LinhaEmBranco(bottom)) bottom--;
+        while (left < right && ColunaEmBranco(left)) left++;
+        while (right > left && ColunaEmBranco(right)) right--;
+
+        // Margem de segurança de alguns pixels pra não colar o texto na borda
+        int margem = 10;
+        top = Math.Max(0, top - margem);
+        left = Math.Max(0, left - margem);
+        bottom = Math.Min(altura - 1, bottom + margem);
+        right = Math.Min(largura - 1, right + margem);
+
+        var regiao = new SKRectI(left, top, right + 1, bottom + 1);
+        var recorte = new SKBitmap(regiao.Width, regiao.Height);
+
+        using var canvas = new SKCanvas(recorte);
+        canvas.DrawBitmap(
+            original,
+            regiao,
+            new SKRect(0, 0, regiao.Width, regiao.Height)
+        );
+
+        return recorte;
     }
 
     public string ObterImagemComoBase64(string caminhoImagem)
     {
         if (!File.Exists(caminhoImagem))
-            throw new FileNotFoundException("Imagem não encontrada.", caminhoImagem);
+            throw new FileNotFoundException(
+                "Imagem não encontrada.",
+                caminhoImagem
+            );
 
         byte[] imagem = File.ReadAllBytes(caminhoImagem);
         return Convert.ToBase64String(imagem);
