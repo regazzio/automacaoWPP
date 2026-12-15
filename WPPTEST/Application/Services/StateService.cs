@@ -5,7 +5,7 @@ namespace WPPTEST.Services;
 public class ProducaoState
 {
     public DateOnly Data { get; set; }
-    public double UltimoValor { get; set; }
+    public Dictionary<string, double> Valores { get; set; } = new();
 }
 
 public class StateService
@@ -16,7 +16,7 @@ public class StateService
     {
         _caminhoArquivo = caminhoArquivo;
     }
-    
+
     public ProducaoState? LerEstado()
     {
         if (!File.Exists(_caminhoArquivo))
@@ -41,14 +41,13 @@ public class StateService
 
         return estado;
     }
-    
-    public void SalvarEstado(double valorAtual)
+
+    public void SalvarEstado(string chave, double valorAtual)
     {
-        var estado = new ProducaoState
-        {
-            Data = DateOnly.FromDateTime(DateTime.Now),
-            UltimoValor = valorAtual
-        };
+        var estado = LerEstado() ?? new ProducaoState();
+
+        estado.Data = DateOnly.FromDateTime(DateTime.Now);
+        estado.Valores[chave] = valorAtual;
 
         var pasta = Path.GetDirectoryName(_caminhoArquivo);
         if (!string.IsNullOrEmpty(pasta) && !Directory.Exists(pasta))
@@ -57,24 +56,24 @@ public class StateService
         var json = JsonSerializer.Serialize(estado, new JsonSerializerOptions { WriteIndented = true });
         File.WriteAllText(_caminhoArquivo, json);
 
-        Console.WriteLine($"Estado salvo: {valorAtual} em {estado.Data}");
+        Console.WriteLine($"Estado salvo: [{chave}] {valorAtual} em {estado.Data}");
     }
-    
-    public bool HouveMudanca(double valorAtual)
+
+    public bool HouveMudanca(string chave, double valorAtual)
     {
         var estadoAnterior = LerEstado();
 
-        if (estadoAnterior == null)
+        if (estadoAnterior == null || !estadoAnterior.Valores.TryGetValue(chave, out var valorAnterior))
         {
-            Console.WriteLine("Sem valor anterior para comparar — considerando como mudança.");
+            Console.WriteLine($"Sem valor anterior para '{chave}' — considerando como mudança.");
             return true;
         }
 
-        bool mudou = estadoAnterior.UltimoValor != valorAtual;
+        bool mudou = valorAnterior != valorAtual;
 
         Console.WriteLine(mudou
-            ? $"Valor mudou: {estadoAnterior.UltimoValor} → {valorAtual}"
-            : $"Valor não mudou (continua {valorAtual}).");
+            ? $"[{chave}] Valor mudou: {valorAnterior} → {valorAtual}"
+            : $"[{chave}] Valor não mudou (continua {valorAtual}).");
 
         return mudou;
     }
