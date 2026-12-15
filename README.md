@@ -1,30 +1,58 @@
- # WPPTEST — Automação de Relatório Excel → WhatsApp
+# WPPTEST — Automação de Relatório Excel → WhatsApp
 
-Automação em C# (.NET) que atualiza um relatório em Excel, gera imagens de trechos específicos da planilha e envia essas imagens automaticamente para um grupo do WhatsApp.
+Robô em C# (.NET 8) que, dentro do horário de expediente, atualiza um relatório em Excel, gera uma imagem do trecho da planilha e envia para um grupo do WhatsApp (via Evolution API). Antes de enviar, confere se o total de produção mudou desde a última execução do dia, para nunca mandar a mesma imagem duas vezes.
 
-## O que o projeto faz
+## Como funciona um ciclo
 
-1. Abre o Excel e o arquivo de relatório (`.xlsm`).
-2. Executa uma macro que atualiza todos os dados do relatório.
-3. Identifica a última linha preenchida da planilha e exporta o intervalo correspondente como imagem.
-4. Envia essa imagem para um grupo do WhatsApp.
-5. Executa uma segunda macro, que filtra os dados por um segmento específico (Motos Concessionárias).
-6. Lê o total de produção resultante desse filtro.
-7. Compara esse total com o valor da última execução do dia — se não mudou, não envia mensagem repetida.
-8. Se o total mudou, exporta a nova imagem filtrada e envia para o WhatsApp.
-9. Fecha o Excel e aguarda um intervalo de tempo antes de repetir o ciclo automaticamente.
+Toda hora cheia dentro da janela de expediente, o robô abre o Excel uma única vez e passa por cada relatório configurado (hoje: `geral` e `motos`):
 
-## Como funciona por dentro
+1. Roda a macro do relatório.
+2. Exporta o intervalo da planilha como imagem e lê o total na coluna de valor, na última linha do intervalo.
+3. Decide o que enviar:
+   - **Célula vazia** → envia só o texto "não houve alteração" e não grava estado.
+   - **Total igual ao último salvo hoje** → envia só o texto "não houve alteração".
+   - **Total diferente (ou primeira execução do dia)** → envia a imagem e grava o novo total.
+4. Fecha o Excel.
 
-O projeto é dividido em serviços, cada um com uma responsabilidade:
+Cada relatório tem o seu próprio valor salvo e falha de forma isolada: se o envio de um falhar, o outro ainda roda, e o estado do que falhou não é gravado (então ele será tentado de novo no próximo ciclo).
 
-- **ExcelService** — controla o Excel via automação COM: abre o programa, abre o arquivo, executa as macros e lê valores de células específicas.
-- **FileImageService** — copia um intervalo de células da planilha e exporta como arquivo de imagem (PNG).
-- **EvolutionApiClient** — envia a imagem para o WhatsApp, através de uma API que faz a ponte entre o programa e o WhatsApp.
-- **ProducaoStateService** — guarda o último valor de produção registrado em um arquivo local, permitindo comparar com o valor atual e evitar envios desnecessários. Esse valor é resetado automaticamente a cada novo dia.
+## Estrutura
 
-O `Program.cs` é o ponto de entrada: ele conecta esses serviços na ordem certa, dentro de um loop que se repete indefinidamente em intervalos definidos.
+```
+WPPTEST/
+  Program.cs              monta a aplicação (Generic Host, DI, logs)
+  appsettings.json        horários, planilha, relatórios e tentativas de envio
+  Configuration/          classes de configuração e validação na subida
+  Scheduling/             WorkSchedule (janelas de horário) e RobotWorker (loop)
+  Reports/                ReportCycle (regra de negócio) e as interfaces que ele usa
+  Infrastructure/
+    Excel/                ExcelSession (COM), RangeImageExporter (planilha → PNG)
+    Whatsapp/             EvolutionApiClient (com retry)
+    State/                JsonStateStore (estado do dia em JSON)
+  evolution-server/       docker-compose da Evolution API
+WPPTEST.Tests/            testes de horário, estado, ciclo, retry e recorte de imagem
+```
+
+`Reports/` não conhece Excel, HTTP nem arquivo: depende só das interfaces em `Ports.cs`, por isso a regra de duplicidade é testada com dublês, sem abrir o Excel.
 
 ## Configuração
 
-As informações sensíveis (endereço do servidor, chave de acesso, nome da instância e grupo de destino) ficam em um arquivo `.env`, que não é versionado no repositório. Caminhos de arquivo e nomes de macro ficam centralizados em `AppConfig.cs`.
+- **`appsettings.json`**: caminho da planilha, aba, colunas, janelas de horário por dia (dia sem entrada não tem expediente), pasta do estado e a lista de relatórios (macro, legenda com `{hora}` e mensagem de "sem alteração"). Para criar um novo relatório basta adicionar um item em `Robot:Reports`; a `Key` identifica o relatório no arquivo de estado, então não deve ser renomeada depois que o robô já rodou.
+- **`.env`** (não versionado), ao lado do executável: `SERVER_URL`, `AUTHENTICATION_API_KEY`, `INSTANCE_NAME` e `GROUP_ID`.
+- Se algo estiver faltando ou inválido, o robô não sobe: lista tudo o que falta e sai com código 78.
+
+## Envio ao WhatsApp
+
+Erro 5xx e falha de conexão são repetidos (`Evolution:MaxAttempts`, com `RetryDelaySeconds` entre as tentativas). Erro 4xx e timeout **não** são repetidos, para não arriscar mensagem duplicada.
+
+## Logs e estado
+
+- Logs no console e em `logs/robo-AAAAMMDD.log` (ao lado do executável, 30 dias de histórico).
+- O estado fica em `estado_producao.json`, na pasta `Robot:DataDirectory`. Ele é reiniciado automaticamente a cada dia e não é versionado.
+
+## Rodando
+
+```bash
+dotnet run --project WPPTEST
+dotnet test
+```
