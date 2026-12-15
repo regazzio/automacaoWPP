@@ -1,217 +1,95 @@
-﻿using WPPTEST.Config;
-using WPPTEST.Services;
-using static WPPTEST.Config.AppConfig;
+﻿using DotNetEnv;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Serilog;
+using Serilog.Events;
+using WPPTEST.Configuration;
+using WPPTEST.Infrastructure.Excel;
+using WPPTEST.Infrastructure.State;
+using WPPTEST.Infrastructure.Whatsapp;
+using WPPTEST.Reports;
+using WPPTEST.Scheduling;
 
-DotNetEnv.Env.Load();
+const int ExitCodeInvalidConfiguration = 78;
 
-const int HoraInicioSemana = 9;
-const int HoraFimSemana = 20;
-const int HoraInicioSabado = 10;
-const int HoraFimSabado = 13;
+Console.OutputEncoding = System.Text.Encoding.UTF8;
 
-while (true)
+var envFile = Path.Combine(AppContext.BaseDirectory, ".env");
+if (File.Exists(envFile))
+    Env.Load(envFile);
+
+try
 {
-    try
+    var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
     {
-        var agora = DateTime.Now;
-        var (horaInicio, horaFim, diaValido) = ObterJanelaDoDia(agora.DayOfWeek);
+        Args = args,
+        ContentRootPath = AppContext.BaseDirectory
+    });
 
-        if (diaValido && agora.Hour >= horaInicio && agora.Hour <= horaFim)
+    builder.Logging.ClearProviders();
+    builder.Services.AddSerilog(logger => logger
+        .MinimumLevel.Information()
+        .MinimumLevel.Override("Microsoft", LogEventLevel.Warning)
+        .WriteTo.Console()
+        .WriteTo.File(
+            Path.Combine(AppContext.BaseDirectory, "logs", "robo-.log"),
+            rollingInterval: RollingInterval.Day,
+            retainedFileCountLimit: 30));
+
+    var config = builder.Configuration;
+
+    builder.Services.AddOptions<ExcelOptions>().Bind(config.GetSection(ExcelOptions.SectionName)).ValidateOnStart();
+    builder.Services.AddOptions<ScheduleOptions>().Bind(config.GetSection(ScheduleOptions.SectionName)).ValidateOnStart();
+    builder.Services.AddOptions<RobotOptions>().Bind(config.GetSection(RobotOptions.SectionName)).ValidateOnStart();
+    builder.Services.AddOptions<EvolutionOptions>()
+        .Bind(config.GetSection(EvolutionOptions.SectionName))
+        .Configure(options =>
         {
-            Console.WriteLine($"Horário permitido. Executando... ({agora:HH:mm:ss})");
-            await ExecutarAutomacaoAsync();
-        }
-        else if (!diaValido)
-        {
-            Console.WriteLine($"Sem expediente hoje ({agora:dddd}).");
-        }
-        else
-        {
-            Console.WriteLine($"Fora do horário permitido ({agora:HH:mm}).");
-        }
-    }
-    catch (Exception ex)
+            options.ServerUrl = config["SERVER_URL"] ?? "";
+            options.ApiKey = config["AUTHENTICATION_API_KEY"] ?? "";
+            options.InstanceName = config["INSTANCE_NAME"] ?? "";
+            options.GroupId = config["GROUP_ID"] ?? "";
+        })
+        .ValidateOnStart();
+
+    builder.Services.AddSingleton<IValidateOptions<ExcelOptions>, ExcelOptionsValidator>();
+    builder.Services.AddSingleton<IValidateOptions<ScheduleOptions>, ScheduleOptionsValidator>();
+    builder.Services.AddSingleton<IValidateOptions<RobotOptions>, RobotOptionsValidator>();
+    builder.Services.AddSingleton<IValidateOptions<EvolutionOptions>, EvolutionOptionsValidator>();
+
+    builder.Services.AddSingleton(TimeProvider.System);
+    builder.Services.AddSingleton(sp => new WorkSchedule(sp.GetRequiredService<IOptions<ScheduleOptions>>().Value));
+
+    builder.Services.AddSingleton<RangeImageExporter>();
+    builder.Services.AddSingleton<IExcelSessionFactory, ExcelSessionFactory>();
+    builder.Services.AddSingleton<IStateStore, JsonStateStore>();
+    builder.Services.AddHttpClient<IWhatsappSender, EvolutionApiClient>((sp, http) =>
     {
-        Console.WriteLine("ERRO CRÍTICO NO CICLO: " + ex.Message);
-        Console.WriteLine(ex.StackTrace);
-    }
+        var evolution = sp.GetRequiredService<IOptions<EvolutionOptions>>().Value;
+        http.BaseAddress = new Uri(evolution.ServerUrl.TrimEnd('/') + "/");
+        http.DefaultRequestHeaders.Add("apikey", evolution.ApiKey);
+        http.Timeout = TimeSpan.FromSeconds(evolution.TimeoutSeconds);
+    });
 
-    var proximaExecucao = ProximoHorarioValido(DateTime.Now);
-    var tempoParaEsperar = proximaExecucao - DateTime.Now;
+    builder.Services.AddSingleton<ReportCycle>();
+    builder.Services.AddHostedService<RobotWorker>();
 
-    Console.WriteLine($"Próxima execução às {proximaExecucao:dd/MM HH:mm:ss} (em {tempoParaEsperar:hh\\:mm\\:ss}).");
-    await Task.Delay(tempoParaEsperar);
+    using var host = builder.Build();
+    await host.RunAsync();
+    return 0;
 }
-
-static (int horaInicio, int horaFim, bool diaValido) ObterJanelaDoDia(DayOfWeek dia)
+catch (OptionsValidationException ex)
 {
-    return dia switch
-    {
-        DayOfWeek.Sunday => (0, 0, false),
-        DayOfWeek.Saturday => (HoraInicioSabado, HoraFimSabado, true),
-        _ => (HoraInicioSemana, HoraFimSemana, true) 
-    };
+    Console.Error.WriteLine("Configuração inválida:");
+    foreach (var failure in ex.Failures)
+        Console.Error.WriteLine($" - {failure}");
+
+    return ExitCodeInvalidConfiguration;
 }
-
-static DateTime ProximoHorarioValido(DateTime referencia)
+finally
 {
-    var candidato = referencia.Date.AddHours(referencia.Hour + 1);
-
-    while (true)
-    {
-        var (horaInicio, horaFim, diaValido) = ObterJanelaDoDia(candidato.DayOfWeek);
-
-        if (!diaValido)
-        {
-            
-            candidato = candidato.Date.AddDays(1).AddHours(HoraInicioSemana);
-            continue;
-        }
-
-        if (candidato.Hour > horaFim)
-        {
-            
-            candidato = candidato.Date.AddDays(1);
-            var (proximaHoraInicio, _, proximoDiaValido) = ObterJanelaDoDia(candidato.DayOfWeek);
-            if (!proximoDiaValido)
-                continue; 
-            candidato = candidato.AddHours(proximaHoraInicio);
-            continue;
-        }
-
-        if (candidato.Hour < horaInicio)
-        {
-            candidato = candidato.Date.AddHours(horaInicio);
-            continue;
-        }
-
-        break; 
-    }
-
-    return candidato;
-}    
-
-async Task ExecutarAutomacaoAsync()
-{
-    var excel = new ExcelService();
-    var fileImage = new FileImageService();
-    var stateService = new StateService(CaminhoEstadoProducao);
-
-    var whatsapp = new WPPTEST.ServicesApi.EvolutionApiClient(
-        baseUrl: ServerUrl,
-        apiKey: ApiKey,
-        instanceName: InstanceName
-    );
-    
-
-    try
-    {
-        excel.AbrirExcel();
-        excel.AbrirArquivo(CaminhoArquivo);
-        excel.ExecutarMacro(NomeMacro);
-        Console.WriteLine("Macro finalizada (dados atualizados).");
-
-        var ws = excel.ObterAba("Relatório");
-
-        var (_, ultimaLinhaGeral) = fileImage.ExportarIntervaloComoImagem(ws, "E", 7, "J", CaminhoImagem);
-
-        var valorCelulaGeral = excel.ObterValorCelula(ws, $"F{ultimaLinhaGeral}");
-
-        if (valorCelulaGeral == null)
-        {
-            Console.WriteLine($"Célula F{ultimaLinhaGeral} vazia — tratando produção geral como 0.");
-
-            await whatsapp.EnviarTextoAsync(
-                recipient: GroupId,
-                mensagem: "*Produção, não houve alteração*"
-            );
-        }
-        else
-        {
-            var totalProducaoGeral = valorCelulaGeral.Value;
-            Console.WriteLine($"Total de produção geral detectado em F{ultimaLinhaGeral}: {totalProducaoGeral}");
-
-            if (stateService.HouveMudanca("geral", totalProducaoGeral))
-            {
-                var imagemBase64 = fileImage.ObterImagemComoBase64(CaminhoImagem);
-
-                var agora = DateTime.Now;
-                await whatsapp.EnviarAsync(
-                    recipient: GroupId,
-                    mediaBase64: imagemBase64,
-                    caption: $"*Produção até às {agora:HH}*"
-                );
-
-                stateService.SalvarEstado("geral", totalProducaoGeral);
-                Console.WriteLine("Primeira etapa: mudança detectada, imagem enviada.");
-            }
-            else
-            {
-                await whatsapp.EnviarTextoAsync(
-                    recipient: GroupId,
-                    mensagem: "*Produção, não houve alteração*"
-                );
-            }
-        }
-
-        Console.WriteLine("Primeira etapa concluída com sucesso.");
-
-        excel.ExecutarSegundaMacro(NomeMacroMotos);
-        Console.WriteLine("Macro finalizada (dados filtrados).");
-
-        ws = excel.ObterAba("Relatório");
-
-        var (_, ultimaLinhaMotos) = fileImage.ExportarIntervaloComoImagem(ws, "E", 7, "J", CaminhoImagem);
-
-        var valorCelulaMotos = excel.ObterValorCelula(ws, $"F{ultimaLinhaMotos}");
-
-        if (valorCelulaMotos == null)
-        {
-            Console.WriteLine($"Célula F{ultimaLinhaMotos} vazia — tratando produção motos como 0.");
-
-            await whatsapp.EnviarTextoAsync(
-                recipient: GroupId,
-                mensagem: "*Produção Motos Concessionária, não houve alteração*"
-            );
-        }
-        else
-        {
-            var totalProducaoMotos = valorCelulaMotos.Value;
-            Console.WriteLine($"Total de produção motos detectado em F{ultimaLinhaMotos}: {totalProducaoMotos}");
-
-            if (stateService.HouveMudanca("motos", totalProducaoMotos))
-            {
-                var imagemBase64 = fileImage.ObterImagemComoBase64(CaminhoImagem);
-
-                var agora = DateTime.Now;
-                await whatsapp.EnviarAsync(
-                    recipient: GroupId,
-                    mediaBase64: imagemBase64,
-                    caption: $"*Produção motos concessionária até às {agora:HH}*"
-                );
-
-                stateService.SalvarEstado("motos", totalProducaoMotos);
-                Console.WriteLine("Segunda etapa: mudança detectada, imagem enviada.");
-            }
-            else
-            {
-                await whatsapp.EnviarTextoAsync(
-                    recipient: GroupId,
-                    mensagem: "*Produção Motos Concessionária, não houve alteração*"
-                );
-            }
-        }
-    }
-    catch (Exception ex)
-    {
-        Console.WriteLine("ERRO: " + ex.Message);
-        Console.WriteLine(ex.StackTrace);
-    }
-    finally
-    {
-        excel.FecharExcel();
-
-        if (File.Exists(CaminhoImagem))
-            File.Delete(CaminhoImagem);
-    }
+    await Log.CloseAndFlushAsync();
 }
