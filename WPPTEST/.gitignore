@@ -1,3 +1,4 @@
-﻿/Configuration
-/.env
-/.Automation
+﻿/.env
+/logs/
+/Automation/RelatorioImagem/*.json
+/evolution-server/.env
